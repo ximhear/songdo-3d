@@ -27,8 +27,6 @@ const heightColorNight = [
   0, '#2b3350', 20, '#3b4f86', 60, '#4f74c9', 120, '#7aa2ff', 200, '#ffd36b', 300, '#ff8f5a',
 ];
 const HL_COLOR = '#ffb000';
-// 선택된 건물(feature-state)은 강조색, 나머지는 높이별 색
-const withSelection = (base) => ['case', ['boolean', ['feature-state', 'selected'], false], HL_COLOR, base];
 
 let night = false;
 const firstSymbolId = () => map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
@@ -46,14 +44,14 @@ function addBuildingLayer() {
     minzoom: 13,
     filter: ['!=', ['get', 'hide_3d'], true],
     paint: {
-      'fill-extrusion-color': withSelection(heightColor),
+      'fill-extrusion-color': heightColor,
       'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6],
       'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
       'fill-extrusion-opacity': 0.92,
       'fill-extrusion-vertical-gradient': true,
     },
   }, before);
-  // 타일에 건물 id가 없을 때 쓰는 예비 강조 레이어 (라벨 아래에 둠)
+  // 선택한 건물 한 채만 덧그리는 강조 레이어 (라벨 아래에 둠)
   map.addSource('hl', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({
     id: 'hl', type: 'fill-extrusion', source: 'hl',
@@ -187,36 +185,59 @@ function findBuildingNames(geom, clickLngLat) {
 }
 
 // ── 2. 건물 강조 ──
-let selectedId = null;
-function clearHighlight() {
-  if (selectedId !== null) {
-    map.removeFeatureState({ source: 'openmaptiles', sourceLayer: 'building', id: selectedId }, 'selected');
-    selectedId = null;
+// 지도 타일은 높이가 같은 건물 여러 채를 한 피처(같은 id, MultiPolygon)로 묶어 보냅니다.
+// 그래서 id로 강조하면 떨어진 건물까지 함께 칠해지므로, 클릭한 한 채의 다각형만 골라 따로 그립니다.
+const piecesOf = (f) => (f.id === undefined || f.id === null
+  ? [f]
+  : map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' }).filter((g) => g.id === f.id));
+function bboxesTouch(a, b, pad) {
+  return a[0] <= b[2] + pad && a[2] >= b[0] - pad && a[1] <= b[3] + pad && a[3] >= b[1] - pad;
+}
+// 클릭 지점(땅 위 좌표)에서 카메라 쪽으로 건물 높이만큼 거슬러 가며, 화면에서 맨 앞에 보이는 다각형을 찾음
+function pickBuilding(f, ground) {
+  const polys = piecesOf(f).flatMap((g) => polygonsOf(g.geometry));
+  if (!polys.length) return null;
+  const h = f.properties.render_height ?? 6;
+  const reach = Math.min(800, h * Math.tan((map.getPitch() * Math.PI) / 180));
+  const back = ((map.getBearing() + 180) * Math.PI) / 180;
+  const kx = 111320 * Math.cos((ground[1] * Math.PI) / 180);
+  const step = Math.max(0.5, reach / 400);
+  let hit = null; let at = ground;
+  for (let d = 0; d <= reach + 1e-9; d += step) {
+    const pt = [ground[0] + (d * Math.sin(back)) / kx, ground[1] + (d * Math.cos(back)) / 111320];
+    const poly = polys.find((pl) => ringContains(pl[0], pt) && !pl.slice(1).some((hole) => ringContains(hole, pt)));
+    if (poly) { hit = poly; at = pt; } // 더 먼 d(카메라에 더 가까운 쪽)가 화면에서 앞에 있음
   }
+  if (!hit) {
+    // 못 찾으면 클릭 지점에 가장 가까운 다각형
+    let best = Infinity;
+    for (const pl of polys) {
+      const [x0, y0, x1, y1] = bboxOf({ type: 'Polygon', coordinates: pl });
+      const d = metersBetween([(x0 + x1) / 2, (y0 + y1) / 2], ground);
+      if (d < best) { best = d; hit = pl; }
+    }
+  }
+  // 타일 경계에서 잘린 같은 건물의 조각도 함께 모음
+  const box = bboxOf({ type: 'Polygon', coordinates: hit });
+  const parts = polys.filter((pl) => pl === hit
+    || (bboxesTouch(box, bboxOf({ type: 'Polygon', coordinates: pl }), 0.00002) && touches(hit, pl)));
+  return { geometry: { type: 'MultiPolygon', coordinates: parts }, at };
+}
+// 두 다각형이 실제로 맞닿는지(꼭짓점이 상대 다각형 안에 있거나 아주 가까운지) 확인
+function touches(a, b) {
+  if (a === b) return true;
+  const near = (p, ring) => ring.some((q) => metersBetween(p, q) < 1.5);
+  return a[0].some((p) => ringContains(b[0], p) || near(p, b[0])) || b[0].some((p) => ringContains(a[0], p));
+}
+function clearHighlight() {
   map.getSource('hl')?.setData({ type: 'FeatureCollection', features: [] });
 }
-function highlight(f) {
-  clearHighlight();
-  if (f.id !== undefined && f.id !== null) {
-    // 같은 id의 모든 타일 조각이 함께 칠해지므로 잘리지 않음
-    selectedId = f.id;
-    map.setFeatureState({ source: 'openmaptiles', sourceLayer: 'building', id: f.id }, { selected: true });
-    return;
-  }
-  // id가 없으면 높이가 같고 맞닿은 조각들을 모아서 그림
+function highlight(f, geometry) {
   const h = f.properties.render_height ?? 6;
   const b = f.properties.render_min_height ?? 0;
-  const [x0, y0, x1, y1] = bboxOf(f.geometry);
-  const pad = 0.00005;
-  const parts = map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' }).filter((g) => {
-    if ((g.properties.render_height ?? 6) !== h || (g.properties.render_min_height ?? 0) !== b) return false;
-    const [a0, b0, a1, b1] = bboxOf(g.geometry);
-    return a0 <= x1 + pad && a1 >= x0 - pad && b0 <= y1 + pad && b1 >= y0 - pad;
-  });
-  if (!parts.length) parts.push(f);
   map.getSource('hl').setData({
     type: 'FeatureCollection',
-    features: parts.map((g) => ({ type: 'Feature', geometry: inflate(g.geometry, 0.4), properties: { h: h + 0.4, b } })),
+    features: [{ type: 'Feature', geometry: inflate(geometry, 0.4), properties: { h: h + 0.4, b } }],
   });
 }
 
@@ -230,9 +251,11 @@ map.on('click', (e) => {
   const hits = map.getLayer('songdo-buildings') ? map.queryRenderedFeatures(e.point, { layers: ['songdo-buildings'] }) : [];
   if (!hits.length) { resetInfo(); return; }
   const f = hits[0];
-  highlight(f);
+  const picked = pickBuilding(f, [e.lngLat.lng, e.lngLat.lat]);
+  const geom = picked ? picked.geometry : f.geometry;
+  highlight(f, geom);
   const h = f.properties.render_height ?? 0;
-  const n = findBuildingNames(f.geometry, [e.lngLat.lng, e.lngLat.lat]);
+  const n = findBuildingNames(geom, picked ? picked.at : [e.lngLat.lng, e.lngLat.lat]);
   let html = n.title ? `<b>${escapeHtml(n.title)}</b>` : '<b>이름 정보 없음</b>';
   if (!n.title && n.near) html += `<br><span class="muted">근처: ${escapeHtml(n.near)}</span>`;
   html += `<br>높이 약 ${Math.round(h)} m (약 ${Math.max(1, Math.round(h / 3.2))}층)`;
@@ -324,7 +347,7 @@ nightBtn.onclick = () => {
   night = !night;
   nightBtn.classList.toggle('on', night);
   document.body.classList.toggle('night', night);
-  map.setPaintProperty('songdo-buildings', 'fill-extrusion-color', withSelection(night ? heightColorNight : heightColor));
+  map.setPaintProperty('songdo-buildings', 'fill-extrusion-color', night ? heightColorNight : heightColor);
   for (const d of dayPaint) {
     if (!map.getLayer(d.layer.id)) continue;
     const v = night ? nightColor(d) : d.value;
