@@ -68,11 +68,19 @@ function addBuildingLayer() {
 }
 
 let loadedOnce = false;
+let errorShown = false;
 function showError(msg) {
   if (loadedOnce) return;
   const box = document.getElementById('info');
   box.classList.add('error');
   box.innerHTML = msg;
+  errorShown = true;
+}
+// 늦게라도 지도가 뜨면 오류 표시를 지우고 기본 안내로 되돌림
+function clearError() {
+  const box = document.getElementById('info');
+  box.classList.remove('error');
+  if (errorShown) { box.innerHTML = DEFAULT_INFO; errorShown = false; }
 }
 
 const HELP = '지도 데이터를 불러오지 못했습니다. Claude 앱 미리보기에서는 외부 지도 서버 접속이 막혀 있어 지도가 보이지 않습니다. 파일을 내려받아 Chrome이나 Safari로 열어 주세요. (인터넷 연결 필요)';
@@ -101,6 +109,7 @@ map.on('error', (e) => {
 });
 map.on('load', () => {
   loadedOnce = true;
+  clearError();
   setLight();
 });
 
@@ -215,7 +224,7 @@ function highlight(f) {
 const info = document.getElementById('info');
 const DEFAULT_INFO = info.innerHTML;
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-function resetInfo() { clearHighlight(); info.innerHTML = DEFAULT_INFO; }
+function resetInfo() { clearHighlight(); clearError(); info.innerHTML = DEFAULT_INFO; }
 
 map.on('click', (e) => {
   const hits = map.getLayer('songdo-buildings') ? map.queryRenderedFeatures(e.point, { layers: ['songdo-buildings'] }) : [];
@@ -231,6 +240,7 @@ map.on('click', (e) => {
     const shown = n.others.slice(0, 4).map(escapeHtml).join(', ');
     html += `<br><span class="muted">건물 안: ${shown}${n.others.length > 4 ? ` 외 ${n.others.length - 4}곳` : ''}</span>`;
   }
+  clearError();
   info.innerHTML = html;
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') resetInfo(); });
