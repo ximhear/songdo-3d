@@ -1,0 +1,21 @@
+html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+#map{position:absolute;inset:0}
+#panel{position:absolute;top:12px;left:12px;width:270px;max-height:calc(100% - 24px);overflow:auto;
+  background:rgba(255,255,255,.92);backdrop-filter:blur(6px);border-radius:12px;padding:14px 16px;
+  box-shadow:0 4px 20px rgba(0,0,0,.18);font-size:14px;color:#1d2433}
+body.night #panel{background:rgba(20,24,36,.9);color:#e6e9f2}
+h1{font-size:18px;margin:0 0 4px}
+h2{font-size:13px;margin:14px 0 6px;opacity:.7;font-weight:600}
+.sub{margin:0;font-size:12px;opacity:.7;line-height:1.4}
+#places{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+#places button,.row button{width:100%;text-align:left;border:0;border-radius:8px;padding:7px 10px;
+  background:rgba(60,90,200,.08);color:inherit;cursor:pointer;font:inherit}
+#places button:hover,.row button:hover{background:rgba(60,90,200,.2)}
+.row{display:flex;gap:6px}.row button{text-align:center;font-size:12px}
+.row button.on{background:#3c5ac8;color:#fff}
+.info{margin-top:12px;padding:8px 10px;border-radius:8px;background:rgba(0,0,0,.05);font-size:12px;line-height:1.5}
+body.night .info{background:rgba(255,255,255,.07)}
+.credit{font-size:10px;opacity:.55;margin:10px 0 0}
+@media (max-width:600px){#panel{width:auto;right:12px;top:auto;bottom:12px;max-height:45%}}
+.info.error{background:#fde8e8;color:#8a1c1c}
+.muted{opacity:.7;font-size:11px}

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>송도 3D</title>
+</head>
+<body>
+<div id="map"></div>
+<aside id="panel">
+  <h1>송도국제도시 3D</h1>
+  <p class="sub">건물 높이에 따라 색이 바뀝니다. 드래그로 이동, 우클릭(또는 Ctrl+드래그)으로 회전·기울기.</p>
+  <h2>명소로 이동</h2>
+  <ul id="places"></ul>
+  <h2>보기</h2>
+  <div class="row">
+    <button id="orbit">자동 회전</button>
+    <button id="night">야간 모드</button>
+    <button id="reset">처음 위치</button>
+  </div>
+  <div id="info" class="info">건물을 클릭하면 정보가 보입니다.</div>
+  <p class="credit">지도 데이터 © OpenStreetMap 기여자 · 타일 OpenFreeMap</p>
+</aside>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
